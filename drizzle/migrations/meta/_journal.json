@@ -120,6 +120,13 @@
       "when": 1798542060653,
       "tag": "0016_limit_stock_changes_to_assigned_branch",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798544729249,
+      "tag": "0017_tighten_always_true_read_rules",
+      "breakpoints": true
     }
   ]
 }
