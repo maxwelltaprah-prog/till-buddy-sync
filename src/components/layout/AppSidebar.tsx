@@ -44,7 +44,7 @@ import {
   Percent,
   HandCoins,
 } from 'lucide-react';
-import { ROLE_LABELS } from '@/types/database';
+import { roleLabel } from '@/lib/screenAccess';
 
 interface NavItem {
   title: string;
@@ -151,7 +151,7 @@ const adminNavItems: NavItem[] = [
 
 export function AppSidebar() {
   const location = useLocation();
-  const { profile, roles, signOut, isPlatformOwner, store, canAccessScreen } = useAuth();
+  const { profile, roles, customScreens, signOut, isPlatformOwner, store, canAccessScreen } = useAuth();
   const { settings: shopSettings } = useShopSettings();
 
   const filterByRole = (items: NavItem[]) => {
@@ -259,9 +259,7 @@ export function AppSidebar() {
                       {profile?.full_name || 'User'}
                     </span>
                     <span className="text-xs text-sidebar-foreground/60">
-                      {roles.length > 0
-                        ? ROLE_LABELS[roles[0] as keyof typeof ROLE_LABELS]
-                        : 'No role'}
+                      {roleLabel(roles, customScreens)}
                     </span>
                   </div>
                   <ChevronUp className="ml-auto h-4 w-4" />

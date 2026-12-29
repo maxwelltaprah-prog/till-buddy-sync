@@ -29,8 +29,8 @@ export function withStatus(rows: CreditSaleRow[], today = new Date()): CreditSal
 
 /** Loads outstanding credit sales in the user's permitted branch scope. */
 export function useOutstandingCredit() {
-  const { hasRole, branch, store } = useAuth();
-  const scope = creditBranchScope(hasRole('admin'), branch?.id);
+  const { canAllBranches, branch, store } = useAuth();
+  const scope = creditBranchScope(canAllBranches, branch?.id);
   const [rows, setRows] = useState<CreditSaleWithStatus[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(false);

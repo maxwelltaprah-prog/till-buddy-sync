@@ -2,8 +2,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { storeActionError } from './storeRules.ts';
 import { accountUpdateError, roleChangeError, EMAIL_IN_USE } from './accountRules.ts';
+import { resolveAccess, type AccessSettings } from './accessRules.ts';
 
-const ROLES = ["admin", "branch_supervisor", "stock_manager", "cashier"];
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
@@ -45,6 +45,45 @@ Deno.serve(async (req) => {
         if (insertError) throw insertError;
       }
       const { error: deleteError } = await admin.from('user_roles').delete().eq('user_id', body.userId).neq('role', body.role);
+      if (deleteError) throw deleteError;
+      // A plain role assignment replaces any hand-picked screen list.
+      const { error: screensError } = await admin.from('user_access').update({ screens: null }).eq('user_id', body.userId);
+      if (screensError) throw screensError;
+      return json({ ok: true });
+    }
+
+    if (body.action === 'set_user_access') {
+      if (typeof body.userId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.userId)) return json({ error: 'Select a valid user' }, 400);
+      const branchId = typeof body.branchId === 'string' && body.branchId ? body.branchId : null;
+      const resolved = resolveAccess({ role: body.role, allBranches: body.allBranches, screens: body.screens, branchId });
+      if ('error' in resolved) return json({ error: resolved.error }, 400);
+      const { access } = resolved;
+      const [{ data: target, error: targetError }, { data: targetOwner }, { data: activeStore }] = await Promise.all([
+        admin.from('profiles').select('store_id').eq('user_id', body.userId).maybeSingle(),
+        admin.from('platform_owners').select('user_id').eq('user_id', body.userId).maybeSingle(),
+        admin.from('stores').select('is_active, archived_at').eq('id', caller?.store_id ?? '').maybeSingle(),
+      ]);
+      if (targetError) throw targetError;
+      if (!target) return json({ error: 'User not found' }, 404);
+      const ruleError = roleChangeError({ admin: isAdmin, owner: Boolean(owner), callerId: user.id, callerStore: caller?.store_id ?? null, targetId: body.userId, targetStore: target.store_id, targetOwner: Boolean(targetOwner), activeStore: Boolean(activeStore?.is_active && !activeStore.archived_at), role: access.roles[0] });
+      if (ruleError) return json({ error: ruleError }, 403);
+      if (branchId) {
+        const { data: b } = await admin.from('branches').select('id').eq('id', branchId).eq('store_id', target.store_id).maybeSingle();
+        if (!b) return json({ error: 'Branch not in your store' }, 400);
+      }
+      const { error: accessSaveError } = await admin.from('user_access').upsert({ user_id: body.userId, store_id: target.store_id, all_branches: access.allBranches, screens: access.screens, updated_at: new Date().toISOString() });
+      if (accessSaveError) throw accessSaveError;
+      const { error: branchError } = await admin.from('profiles').update({ branch_id: branchId }).eq('user_id', body.userId);
+      if (branchError) throw branchError;
+      // Add the new roles before dropping the old ones, so the account is never left without a role.
+      const { data: existing, error: existingError } = await admin.from('user_roles').select('role').eq('user_id', body.userId);
+      if (existingError) throw existingError;
+      const missing = access.roles.filter((r) => !(existing ?? []).some((e) => e.role === r));
+      if (missing.length) {
+        const { error: insertError } = await admin.from('user_roles').insert(missing.map((role) => ({ user_id: body.userId, role })));
+        if (insertError) throw insertError;
+      }
+      const { error: deleteError } = await admin.from('user_roles').delete().eq('user_id', body.userId).not('role', 'in', `(${access.roles.join(',')})`);
       if (deleteError) throw deleteError;
       return json({ ok: true });
     }
@@ -123,7 +162,7 @@ Deno.serve(async (req) => {
     if (fullName.length < 2) return json({ error: "Full name is required" }, 400);
 
     let storeId: string;
-    let role: string;
+    let access: AccessSettings = { roles: ['admin'], allBranches: false, screens: null };
     let branchId: string | null = null;
 
     if (body.action === "create_store") {
@@ -148,19 +187,19 @@ Deno.serve(async (req) => {
         { key: "shop_settings", value: { shop_name: storeName, currency_symbol: "GH₵", currency_code: "GHS", phone, email }, store_id: storeId },
         { key: "expiry_ageing", value: { t1: 3, t2: 4, t3: 6 }, store_id: storeId },
       ]);
-      role = "admin";
     } else if (body.action === "create_user") {
       if (!isAdmin || !caller?.store_id) return json({ error: "Only store administrators can add users" }, 403);
       const { data: activeStore } = await admin.from('stores').select('is_active, archived_at').eq('id', caller.store_id).single();
       if (!activeStore?.is_active || activeStore.archived_at) return json({ error: 'This store is inactive or archived' }, 403);
       storeId = caller.store_id;
-      role = String(body.role);
-      if (!ROLES.includes(role)) return json({ error: "Invalid role" }, 400);
       if (body.branchId) {
         const { data: b } = await admin.from("branches").select("id").eq("id", body.branchId).eq("store_id", storeId).maybeSingle();
         if (!b) return json({ error: "Branch not in your store" }, 400);
         branchId = b.id;
       }
+      const resolved = resolveAccess({ role: body.role, allBranches: body.allBranches, screens: body.screens, branchId });
+      if ('error' in resolved) return json({ error: resolved.error }, 400);
+      access = resolved.access;
     } else {
       return json({ error: "Unknown action" }, 400);
     }
@@ -182,11 +221,13 @@ Deno.serve(async (req) => {
     const uid = created.user.id;
     // A half-created account (no store or no role) is unusable, so undo it and report the failure.
     const { error: profileSetError } = await admin.from("profiles").update({ store_id: storeId, branch_id: branchId, full_name: fullName, phone }).eq("user_id", uid);
-    const { error: roleSetError } = profileSetError ? { error: null } : await admin.from("user_roles").insert({ user_id: uid, role });
-    if (profileSetError || roleSetError) {
+    const { error: roleSetError } = profileSetError ? { error: null } : await admin.from("user_roles").insert(access.roles.map((role) => ({ user_id: uid, role })));
+    const { error: accessSetError } = profileSetError || roleSetError || (!access.allBranches && !access.screens) ? { error: null }
+      : await admin.from("user_access").upsert({ user_id: uid, store_id: storeId, all_branches: access.allBranches, screens: access.screens });
+    if (profileSetError || roleSetError || accessSetError) {
       await admin.auth.admin.deleteUser(uid);
       if (body.action === "create_store") await admin.from("stores").delete().eq("id", storeId);
-      throw profileSetError || roleSetError;
+      throw profileSetError || roleSetError || accessSetError;
     }
     return json({ ok: true, user_id: uid, store_id: storeId });
   } catch (e) {

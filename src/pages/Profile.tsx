@@ -5,12 +5,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { ROLE_LABELS } from '@/types/database';
+import { roleLabel } from '@/lib/screenAccess';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 
 export default function Profile() {
-  const { user, profile, roles, branch, store, refreshProfile } = useAuth();
+  const { user, profile, roles, customScreens, branch, store, refreshProfile } = useAuth();
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [saving, setSaving] = useState(false);
@@ -58,7 +58,7 @@ export default function Profile() {
         <CardHeader>
           <CardTitle>Details</CardTitle>
           <CardDescription>
-            {roles.map((r) => ROLE_LABELS[r]).join(', ') || 'No role'}
+            {roleLabel(roles, customScreens)}
             {store ? ` · ${store.name}` : ''}{branch ? ` · ${branch.name}` : ''}
           </CardDescription>
         </CardHeader>

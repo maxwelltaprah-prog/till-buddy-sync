@@ -32,8 +32,8 @@ const statusClass: Record<CreditStatus, string> = {
 const emptyCustomer = { name: '', phone: '', email: '', address: '', id_number: '', credit_limit: '', default_days: '30', notes: '' };
 
 export default function Creditors() {
-  const { hasAnyRole, hasRole, branch, store } = useAuth();
-  const scope = creditBranchScope(hasRole('admin'), branch?.id);
+  const { hasAnyRole, hasRole, canAllBranches, branch, store } = useAuth();
+  const scope = creditBranchScope(canAllBranches, branch?.id);
   const { formatPrice } = useCurrency();
   const canEdit = hasAnyRole(['admin', 'branch_supervisor']);
   const [customers, setCustomers] = useState<CreditCustomer[]>([]);

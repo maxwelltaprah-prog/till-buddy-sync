@@ -27,6 +27,10 @@ interface AuthContextType {
   screenOverrides: ScreenOverride[];
   canAccessScreen: (path: string) => boolean;
   accessError: string | null;
+  /** Administrators, and users given access to every branch. */
+  canAllBranches: boolean;
+  /** Screens hand-picked for this user, or null when the role decides. */
+  customScreens: string[] | null;
 }
 
 // Reuse one context across hot reloads so provider and consumers always match.
@@ -44,6 +48,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [store, setStore] = useState<StoreInfo | null>(null);
   const [screenOverrides, setScreenOverrides] = useState<ScreenOverride[]>([]);
   const [accessError, setAccessError] = useState<string | null>(null);
+  const [userAccess, setUserAccess] = useState<{ all_branches: boolean; screens: string[] | null } | null>(null);
 
   const loadedUserRef = useRef<string | null>(null);
   const requestRef = useRef(0);
@@ -57,6 +62,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       supabase.from('user_roles').select('role').eq('user_id', userId),
       supabase.from('platform_owners').select('user_id').eq('user_id', userId).maybeSingle(),
       supabase.rpc('my_store_status'),
+      supabase.from('user_access').select('all_branches, screens').eq('user_id', userId).maybeSingle(),
     ]);
     try {
       let results = await loadOnce();
@@ -66,7 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         results = await loadOnce();
       }
       if (requestId !== requestRef.current) return;
-      const [profileRes, rolesRes, ownerRes, statusRes] = results;
+      const [profileRes, rolesRes, ownerRes, statusRes, userAccessRes] = results;
       const failed = results.find((r) => r.error)?.error;
       if (failed) {
         console.error('Account load failed:', failed);
@@ -95,6 +101,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfile(profileData ? ({ ...profileData, branch: branchData ?? undefined } as Profile) : null);
       setBranch(branchData);
       setRoles((rolesRes.data ?? []).map((r) => r.role as AppRole));
+      setUserAccess(userAccessRes.data ?? null);
       setIsPlatformOwner(owner);
       setStore((storeRow as StoreInfo | null) ?? null);
       if (screenError) {
@@ -113,7 +120,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     requestRef.current++;
     loadedUserRef.current = null;
     setProfile(null); setRoles([]); setBranch(null); setStore(null);
-    setIsPlatformOwner(false); setScreenOverrides([]); setAccessError(null);
+    setIsPlatformOwner(false); setScreenOverrides([]); setAccessError(null); setUserAccess(null);
   };
 
   // Initialize auth state
@@ -247,7 +254,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshProfile,
     screenOverrides,
     accessError,
-    canAccessScreen: (path) => canOpenScreen(roles, path, screenOverrides, isPlatformOwner),
+    canAccessScreen: (path) => canOpenScreen(roles, path, screenOverrides, isPlatformOwner, userAccess?.screens ?? null),
+    canAllBranches: roles.includes('admin') || Boolean(userAccess?.all_branches),
+    customScreens: userAccess?.screens ?? null,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

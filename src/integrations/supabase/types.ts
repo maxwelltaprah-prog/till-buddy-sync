@@ -1426,6 +1426,39 @@ export type Database = {
           },
         ]
       }
+      user_access: {
+        Row: {
+          all_branches: boolean
+          screens: string[] | null
+          store_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          all_branches?: boolean
+          screens?: string[] | null
+          store_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          all_branches?: boolean
+          screens?: string[] | null
+          store_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_access_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_roles: {
         Row: {
           created_at: string | null
@@ -1488,6 +1521,7 @@ export type Database = {
         Returns: number
       }
       get_user_branch: { Args: { _user_id: string }; Returns: string }
+      has_all_branches: { Args: { _uid: string }; Returns: boolean }
       has_any_role: {
         Args: {
           _roles: Database["public"]["Enums"]["app_role"][]

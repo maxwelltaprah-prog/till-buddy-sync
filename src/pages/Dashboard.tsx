@@ -20,7 +20,7 @@ import {
   ReceiptText,
   CheckCircle2,
 } from 'lucide-react';
-import { ROLE_LABELS } from '@/types/database';
+import { roleLabel } from '@/lib/screenAccess';
 import { TransactionDetailsDialog } from '@/components/TransactionDetailsDialog';
 import { dashboardStock, salesGrowth, consolidateBranches, totalUnits, type StockEntry } from '@/lib/dashboardMetrics';
 import { ErrorState } from '@/components/states';
@@ -37,7 +37,7 @@ interface DashboardStats {
 }
 
 export default function Dashboard() {
-  const { profile, roles, branch, store, user, canAccessScreen } = useAuth();
+  const { profile, roles, branch, store, user, canAccessScreen, canAllBranches, customScreens } = useAuth();
   const { formatPrice } = useCurrency();
   const [stats, setStats] = useState<DashboardStats>({
     todaySales: 0,
@@ -54,7 +54,9 @@ export default function Dashboard() {
 
   const isAdmin = roles.includes('admin');
   const isCashier = roles.includes('cashier');
-  const isStockManager = roles.includes('stock_manager');
+  // A plain cashier only sees their own sales; supervisors and administrators see the branch's.
+  const ownSalesOnly = isCashier && !isAdmin && !roles.includes('branch_supervisor');
+  const showStock = isAdmin || isCashier || canAllBranches || customScreens !== null;
   const [refresh, setRefresh] = useState(0);
   const { allBranches } = useBranchScope();
   const [units, setUnits] = useState(0);
@@ -76,7 +78,7 @@ export default function Dashboard() {
           .lte('created_at', endOfDay(today).toISOString()).order('created_at', { ascending: false });
         // Cashiers see their own sales only; branch stock is shared for restocking.
         if (!allBranches) salesQuery = salesQuery.eq('branch_id', branch.id);
-        if (!isAdmin && isCashier) salesQuery = salesQuery.eq('cashier_id', user.id);
+        if (ownSalesOnly) salesQuery = salesQuery.eq('cashier_id', user.id);
         const [salesResult, inventoryResult] = await Promise.all([
           salesQuery,
           supabase.from('branch_inventory')
@@ -108,7 +110,7 @@ export default function Dashboard() {
     void load();
     const interval = window.setInterval(() => void load(), 60000);
     return () => { active = false; window.clearInterval(interval); };
-  }, [branch?.id, store?.id, user?.id, isAdmin, isCashier, refresh, allBranches]);
+  }, [branch?.id, store?.id, user?.id, ownSalesOnly, refresh, allBranches]);
 
   const copyRestockList = async () => {
     try {
@@ -131,9 +133,9 @@ export default function Dashboard() {
               Welcome back, {profile?.full_name?.split(' ')[0] || 'User'}
             </h1>
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              {roles.length > 0 && <span className="rounded-full bg-primary-foreground/15 px-3 py-1 font-medium backdrop-blur">{ROLE_LABELS[roles[0] as keyof typeof ROLE_LABELS]}</span>}
-              {branch && !isAdmin && <span className="rounded-full bg-primary-foreground/15 px-3 py-1 font-medium backdrop-blur">{branch.name}</span>}
-              {branch && isAdmin && <span className="rounded-full bg-primary-foreground/15 px-3 py-1 font-medium backdrop-blur">{allBranches ? 'All branches' : branch.name}</span>}
+              {roles.length > 0 && <span className="rounded-full bg-primary-foreground/15 px-3 py-1 font-medium backdrop-blur">{roleLabel(roles, customScreens)}</span>}
+              {branch && !canAllBranches && <span className="rounded-full bg-primary-foreground/15 px-3 py-1 font-medium backdrop-blur">{branch.name}</span>}
+              {branch && canAllBranches && <span className="rounded-full bg-primary-foreground/15 px-3 py-1 font-medium backdrop-blur">{allBranches ? 'All branches' : branch.name}</span>}
             </div>
           </div>
           <Button variant="secondary" size="sm" disabled={isLoading} onClick={() => setRefresh(n => n + 1)} className="shadow-md">
@@ -143,10 +145,10 @@ export default function Dashboard() {
       </section>
 
       {/* Stats overview */}
-      {loadError ? <ErrorState title="Could not load dashboard" onRetry={() => setRefresh(n => n + 1)} /> : !branch ? <p className="text-sm text-muted-foreground">No branch assigned. Contact your administrator.</p> : (isAdmin || isCashier) && (
+      {loadError ? <ErrorState title="Could not load dashboard" onRetry={() => setRefresh(n => n + 1)} /> : !branch ? <p className="text-sm text-muted-foreground">No branch assigned. Contact your administrator.</p> : showStock && (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           {[
-            { title: isCashier && !isAdmin ? 'My Sales Today' : "Today's Sales", icon: Banknote, tone: 'success', value: formatPrice(stats.todaySales), note: `${stats.todayTransactions} transaction${stats.todayTransactions === 1 ? '' : 's'}` },
+            { title: ownSalesOnly ? 'My Sales Today' : "Today's Sales", icon: Banknote, tone: 'success', value: formatPrice(stats.todaySales), note: `${stats.todayTransactions} transaction${stats.todayTransactions === 1 ? '' : 's'}` },
             { title: 'Products', icon: Package, tone: 'primary', value: String(stats.totalProducts), note: allBranches ? `${units.toLocaleString('en-US')} units across ${branchCount} branch${branchCount === 1 ? '' : 'es'}` : `${units.toLocaleString('en-US')} units at this branch` },
             { title: 'Low Stock', icon: AlertTriangle, tone: stats.lowStockItems > 0 ? 'destructive' : 'accent', value: String(stats.lowStockItems), note: stats.lowStockItems > 0 ? 'Items need restocking' : 'All items well stocked' },
             { title: 'Growth', icon: TrendingUp, tone: stats.dayGrowth !== null && stats.dayGrowth < 0 ? 'destructive' : 'warning', value: stats.dayGrowth === null ? '—' : `${stats.dayGrowth > 0 ? '+' : ''}${stats.dayGrowth.toFixed(1)}%`, note: stats.dayGrowth === null ? 'No sales yesterday to compare' : 'Sales vs. yesterday' },
@@ -183,11 +185,11 @@ export default function Dashboard() {
         <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Quick actions</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { show: isAdmin || isCashier, to: '/pos', title: 'POS Terminal', desc: 'Start processing sales', icon: ShoppingCart, chip: 'bg-primary text-primary-foreground', ring: 'hover:border-primary/40' },
-            { show: isAdmin || isStockManager, to: '/products', title: 'Products', desc: 'Manage product catalog', icon: Package, chip: 'bg-accent text-accent-foreground', ring: 'hover:border-accent/40' },
-            { show: isAdmin || isStockManager, to: '/inventory', title: 'Inventory', desc: 'Check stock levels', icon: Boxes, chip: 'bg-success text-success-foreground', ring: 'hover:border-success/40' },
-            { show: isAdmin, to: '/users', title: 'Users', desc: 'Manage staff accounts', icon: Users, chip: 'bg-warning text-warning-foreground', ring: 'hover:border-warning/40' },
-          ].filter(a => a.show).map(({ to, title, desc, icon: Icon, chip, ring }) => (
+            { to: '/pos', title: 'POS Terminal', desc: 'Start processing sales', icon: ShoppingCart, chip: 'bg-primary text-primary-foreground', ring: 'hover:border-primary/40' },
+            { to: '/products', title: 'Products', desc: 'Manage product catalog', icon: Package, chip: 'bg-accent text-accent-foreground', ring: 'hover:border-accent/40' },
+            { to: '/inventory', title: 'Inventory', desc: 'Check stock levels', icon: Boxes, chip: 'bg-success text-success-foreground', ring: 'hover:border-success/40' },
+            { to: '/users', title: 'Users', desc: 'Manage staff accounts', icon: Users, chip: 'bg-warning text-warning-foreground', ring: 'hover:border-warning/40' },
+          ].filter(a => canAccessScreen(a.to)).map(({ to, title, desc, icon: Icon, chip, ring }) => (
             <Link key={to} to={to} className={`group flex items-center gap-4 rounded-xl border bg-card p-4 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg ${ring}`}>
               <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl shadow-md ${chip}`}><Icon className="h-5 w-5" /></div>
               <div className="min-w-0 flex-1">
@@ -201,7 +203,7 @@ export default function Dashboard() {
       </section>
 
       {/* Branch restock list */}
-      {(isAdmin || isCashier) && !loadError && !isLoading && branch && (
+      {showStock && !loadError && !isLoading && branch && (
         <section aria-labelledby="restock-heading" className="border-y bg-card">
           <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-5 sm:px-6">
             <div><h2 id="restock-heading" className="flex items-center gap-2 text-lg font-semibold"><AlertTriangle className="h-5 w-5 text-warning" />Restock watchlist <span className="text-sm font-normal text-muted-foreground">({lowStock.length})</span></h2><p className="mt-1 text-sm text-muted-foreground">{allBranches ? 'All branches (combined stock)' : branch.name} · At or below minimum stock</p></div>
@@ -220,9 +222,9 @@ export default function Dashboard() {
         <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-5 sm:px-6">
           <div className="space-y-1">
             <h2 id="recent-activity-heading" className="text-lg font-semibold text-foreground">Recent Activity</h2>
-            <p className="text-sm text-muted-foreground">{isCashier && !isAdmin ? "My completed sales today" : "Today's completed sales"}</p>
+            <p className="text-sm text-muted-foreground">{ownSalesOnly ? "My completed sales today" : "Today's completed sales"}</p>
           </div>
-          {isAdmin && (
+          {canAccessScreen('/reports') && (
             <Button asChild variant="ghost" size="sm" className="gap-2">
               <Link to="/reports">Sales report <ArrowRight className="h-4 w-4" /></Link>
             </Button>
@@ -271,7 +273,7 @@ export default function Dashboard() {
             <div className="flex flex-col items-center justify-center gap-2 border-t px-4 py-12 text-center">
               <ReceiptText className="mb-1 h-6 w-6 text-muted-foreground" />
               <p className="text-sm font-medium">No sales today</p>
-              <p className="text-xs text-muted-foreground">{branch?.name || 'This branch'} · {format(new Date(), 'dd MMM yyyy')}</p>
+              <p className="text-xs text-muted-foreground">{allBranches ? 'All branches' : branch?.name || 'This branch'} · {format(new Date(), 'dd MMM yyyy')}</p>
             </div>
           )}
         </div>

@@ -18,10 +18,9 @@ export interface AppNotification {
 }
 
 export function useNotifications() {
-  const { user, branch, hasRole } = useAuth();
+  const { user, branch, canAllBranches } = useAuth();
   const [items, setItems] = useState<AppNotification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const isAdmin = hasRole('admin');
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -35,10 +34,10 @@ export function useNotifications() {
       .select('id, expiry_date, quantity, batch_number, product:products(name), branch:branches(name)')
       .gt('quantity', 0).not('expiry_date', 'is', null).lte('expiry_date', limitStr)
       .order('expiry_date').limit(100);
-    if (!isAdmin && branch?.id) bq = bq.eq('branch_id', branch.id);
+    if (!canAllBranches && branch?.id) bq = bq.eq('branch_id', branch.id);
 
     let cq = supabase.from('credit_sales').select('*, customer:credit_customers(name, phone)').order('due_date').limit(300);
-    const creditScope = creditBranchScope(isAdmin, branch?.id);
+    const creditScope = creditBranchScope(canAllBranches, branch?.id);
     if (creditScope) cq = cq.eq('branch_id', creditScope);
 
     const [b, c] = await Promise.all([bq, cq]);
@@ -75,7 +74,7 @@ export function useNotifications() {
     out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'critical' ? -1 : 1));
     setItems(out);
     setIsLoading(false);
-  }, [user, branch?.id, isAdmin]);
+  }, [user, branch?.id, canAllBranches]);
 
   useEffect(() => {
     load();

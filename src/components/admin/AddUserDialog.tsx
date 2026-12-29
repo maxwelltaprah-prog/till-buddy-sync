@@ -11,24 +11,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
-import type { AppRole, Branch } from '@/types/database';
+import type { Branch } from '@/types/database';
+import { UserAccessFields, type UserAccessValue } from '@/components/admin/UserAccessFields';
 import { z } from 'zod';
 
 const userSchema = z.object({
   email: z.string().email('Invalid email address'),
   password: z.string().min(6, 'Password must be at least 6 characters'),
   fullName: z.string().min(2, 'Full name must be at least 2 characters'),
-  role: z.enum(['admin', 'branch_supervisor', 'stock_manager', 'cashier']),
-  branchId: z.string().optional(),
 });
 
 interface AddUserDialogProps {
@@ -38,12 +30,13 @@ interface AddUserDialogProps {
   onUserAdded: () => void;
 }
 
+const defaultAccess: UserAccessValue = { role: 'cashier', allBranches: false, branchId: '', screens: [] };
+
 export function AddUserDialog({ open, onOpenChange, branches, onUserAdded }: AddUserDialogProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const [role, setRole] = useState<AppRole>('cashier');
-  const [branchId, setBranchId] = useState<string>('');
+  const [access, setAccess] = useState<UserAccessValue>(defaultAccess);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -51,8 +44,7 @@ export function AddUserDialog({ open, onOpenChange, branches, onUserAdded }: Add
     setEmail('');
     setPassword('');
     setFullName('');
-    setRole('cashier');
-    setBranchId('');
+    setAccess(defaultAccess);
     setErrors({});
   };
 
@@ -62,8 +54,6 @@ export function AddUserDialog({ open, onOpenChange, branches, onUserAdded }: Add
       email,
       password,
       fullName,
-      role,
-      branchId: branchId || undefined,
     });
 
     if (!validationResult.success) {
@@ -82,7 +72,10 @@ export function AddUserDialog({ open, onOpenChange, branches, onUserAdded }: Add
 
     try {
       const { data, error } = await supabase.functions.invoke('manage-users', {
-        body: { action: 'create_user', email, password, fullName, role, branchId: branchId || null },
+        body: {
+          action: 'create_user', email, password, fullName, role: access.role, branchId: access.branchId || null,
+          allBranches: access.allBranches, screens: access.role === 'custom' ? access.screens : undefined,
+        },
       });
       if (error || data?.error) {
         let msg = data?.error;
@@ -102,20 +95,13 @@ export function AddUserDialog({ open, onOpenChange, branches, onUserAdded }: Add
     }
   };
 
-  const roleOptions: { value: AppRole; label: string }[] = [
-    { value: 'admin', label: 'Administrator' },
-    { value: 'branch_supervisor', label: 'Branch Supervisor' },
-    { value: 'stock_manager', label: 'Stock Manager' },
-    { value: 'cashier', label: 'Cashier' },
-  ];
-
   return (
     <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) resetForm(); }}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Add New User</DialogTitle>
           <DialogDescription>
-            Create a new user account and assign their role
+            Create an account and choose their role, branches and screens
           </DialogDescription>
         </DialogHeader>
 
@@ -161,37 +147,7 @@ export function AddUserDialog({ open, onOpenChange, branches, onUserAdded }: Add
             )}
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="role">Role</Label>
-            <Select value={role} onValueChange={(v) => setRole(v as AppRole)}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {roleOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="branch">Branch</Label>
-            <Select value={branchId} onValueChange={setBranchId}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select branch" />
-              </SelectTrigger>
-              <SelectContent>
-                {branches.map((branch) => (
-                  <SelectItem key={branch.id} value={branch.id}>
-                    {branch.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <UserAccessFields value={access} onChange={setAccess} branches={branches} disabled={isSubmitting} />
         </div>
 
         <DialogFooter>

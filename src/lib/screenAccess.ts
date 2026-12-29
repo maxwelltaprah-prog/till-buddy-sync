@@ -1,4 +1,4 @@
-import type { AppRole } from '@/types/database';
+import { ROLE_LABELS, type AppRole } from '@/types/database';
 
 export const SCREENS = [
   { path: '/pos', label: 'POS Terminal', roles: ['cashier'] },
@@ -24,9 +24,16 @@ export function screenEnabled(role: AppRole, path: string, overrides: ScreenOver
   if (!screen) return false;
   return overrides.find(o => o.role === role && o.screen === path)?.enabled ?? screen.roles.includes(role);
 }
-export function canOpenScreen(roles: AppRole[], path: string, overrides: ScreenOverride[], owner = false) {
+/** `userScreens` is an administrator's hand-picked list for one user; it replaces the role defaults. */
+export function canOpenScreen(roles: AppRole[], path: string, overrides: ScreenOverride[], owner = false, userScreens: string[] | null = null) {
   const normalized = path === '/' ? '/dashboard' : path;
   if (normalized === '/stores') return owner;
   if (normalized === '/profile') return true;
+  if (userScreens && !roles.includes('admin')) return userScreens.includes(normalized);
   return roles.some(role => screenEnabled(role, normalized, overrides));
+}
+export function roleLabel(roles: AppRole[], userScreens: string[] | null = null) {
+  if (roles.includes('admin')) return ROLE_LABELS.admin;
+  if (userScreens) return 'Custom access';
+  return roles.map(role => ROLE_LABELS[role]).join(', ') || 'No role';
 }

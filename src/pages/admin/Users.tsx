@@ -50,9 +50,11 @@ import type { Profile, UserRole, AppRole, Branch } from '@/types/database';
 import { ROLE_LABELS } from '@/types/database';
 import { AddUserDialog } from '@/components/admin/AddUserDialog';
 import { RoleScreenDialog } from '@/components/admin/RoleScreenDialog';
+import { UserAccessFields, type UserAccessValue } from '@/components/admin/UserAccessFields';
 
 interface UserWithRoles extends Profile {
   user_roles: UserRole[];
+  access?: { all_branches: boolean; screens: string[] | null };
 }
 
 export default function Users() {
@@ -65,7 +67,7 @@ export default function Users() {
   const [showRoleDialog, setShowRoleDialog] = useState(false);
   const [showAddUserDialog, setShowAddUserDialog] = useState(false);
   const [selectedUser, setSelectedUser] = useState<UserWithRoles | null>(null);
-  const [selectedRole, setSelectedRole] = useState<AppRole>('cashier');
+  const [access, setAccess] = useState<UserAccessValue>({ role: 'cashier', allBranches: false, branchId: '', screens: [] });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showScreenDialog, setShowScreenDialog] = useState(false);
   const [showAccountDialog, setShowAccountDialog] = useState(false);
@@ -103,24 +105,27 @@ export default function Users() {
   const fetchData = async () => {
     try {
       setIsLoading(true);
-      const [profilesRes, rolesRes, branchesRes] = await Promise.all([
+      const [profilesRes, rolesRes, branchesRes, accessRes] = await Promise.all([
         supabase
           .from('profiles')
           .select('*, branch:branches(*)')
           .order('full_name'),
         supabase.from('user_roles').select('*'),
         supabase.from('branches').select('*').eq('is_active', true).order('name'),
+        supabase.from('user_access').select('user_id, all_branches, screens'),
       ]);
 
       if (profilesRes.error) throw profilesRes.error;
       if (rolesRes.error) throw rolesRes.error;
       if (branchesRes.error) throw branchesRes.error;
+      if (accessRes.error) throw accessRes.error;
 
       // Combine profiles with their roles
       const profilesWithRoles = (profilesRes.data || []).map((profile) => ({
         ...profile,
         user_roles: (rolesRes.data || []).filter((r) => r.user_id === profile.user_id),
-      })) as UserWithRoles[];
+        access: (accessRes.data || []).find((a) => a.user_id === profile.user_id),
+      })) as unknown as UserWithRoles[];
 
       setUsers(profilesWithRoles);
       setBranches(branchesRes.data as Branch[]);
@@ -157,7 +162,13 @@ export default function Users() {
   const openRoleDialog = (user: UserWithRoles) => {
     setSelectedUser(user);
     const roles = getUserRoles(user);
-    setSelectedRole(roles[0] || 'cashier');
+    const screens = roles.includes('admin') ? null : user.access?.screens ?? null;
+    setAccess({
+      role: screens ? 'custom' : roles[0] || 'cashier',
+      allBranches: Boolean(user.access?.all_branches),
+      branchId: user.branch_id || '',
+      screens: screens ?? [],
+    });
     setShowRoleDialog(true);
   };
 
@@ -166,22 +177,23 @@ export default function Users() {
 
     setIsSubmitting(true);
     try {
-      // Roles change on the server in one safe step, so no account is ever left without a role.
+      // Saved on the server, which never leaves an account without a role.
       const { data, error } = await supabase.functions.invoke('manage-users', { body: {
-        action: 'set_user_role', userId: selectedUser.user_id, role: selectedRole,
+        action: 'set_user_access', userId: selectedUser.user_id, role: access.role, branchId: access.branchId || null,
+        allBranches: access.allBranches, screens: access.role === 'custom' ? access.screens : undefined,
       } });
       if (error || data?.error) {
         let message = data?.error;
         if (!message && error && 'context' in error) { try { message = (await error.context.json()).error; } catch { /* Use fallback below. */ } }
-        throw new Error(message || error?.message || 'Failed to assign role');
+        throw new Error(message || error?.message || 'Could not save access');
       }
 
-      toast.success('Role assigned successfully');
+      toast.success('Access saved');
       setShowRoleDialog(false);
       fetchData();
     } catch (error) {
-      console.error('Error assigning role:', error);
-      toast.error(error instanceof Error ? error.message : 'Failed to assign role');
+      console.error('Error saving access:', error);
+      toast.error(error instanceof Error ? error.message : 'Could not save access');
     } finally {
       setIsSubmitting(false);
     }
@@ -219,19 +231,12 @@ export default function Users() {
     }
   };
 
-  const roleOptions: { value: AppRole; label: string }[] = [
-    { value: 'admin', label: 'Administrator' },
-    { value: 'branch_supervisor', label: 'Branch Supervisor' },
-    { value: 'stock_manager', label: 'Stock Manager' },
-    { value: 'cashier', label: 'Cashier' },
-  ];
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold">Users</h1>
-          <p className="text-muted-foreground">Manage user accounts and roles</p>
+          <p className="text-muted-foreground">Manage user accounts, roles, branches and screens</p>
         </div>
         {isAdmin && (
           <div className="flex flex-wrap gap-2">
@@ -303,7 +308,12 @@ export default function Users() {
                       </div>
                     </TableCell>
                     <TableCell>
-                      {roles.length > 0 ? (
+                      {user.access?.screens && !roles.includes('admin') ? (
+                        <div>
+                          <Badge variant="secondary">Custom access</Badge>
+                          <p className="mt-1 text-xs text-muted-foreground">{user.access.screens.length} screen{user.access.screens.length === 1 ? '' : 's'}</p>
+                        </div>
+                      ) : roles.length > 0 ? (
                         <div className="flex flex-wrap gap-1">
                           {roles.map((role) => (
                             <Badge key={role} variant="secondary">
@@ -334,6 +344,7 @@ export default function Users() {
                           ))}
                         </SelectContent>
                       </Select>
+                      {user.access?.all_branches && !roles.includes('admin') && <p className="mt-1 text-xs text-muted-foreground">Access to all branches</p>}
                     </TableCell>
                     <TableCell className="text-center">
                       <Badge variant={user.is_active ? 'default' : 'secondary'}>
@@ -351,7 +362,7 @@ export default function Users() {
                           <DropdownMenuItem onClick={() => openAccountDialog(user)}><KeyRound className="mr-2 h-4 w-4" />Edit email &amp; password</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => openRoleDialog(user)} disabled={isCurrentUser}>
                             <Shield className="mr-2 h-4 w-4" />
-                            Assign Role
+                            Role, branches &amp; screens
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={() => handleToggleActive(user)}
@@ -372,40 +383,21 @@ export default function Users() {
 
       {/* Role Assignment Dialog */}
       <Dialog open={showRoleDialog} onOpenChange={setShowRoleDialog}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Assign Role</DialogTitle>
+            <DialogTitle>Role, branches &amp; screens</DialogTitle>
             <DialogDescription>
-              Assign a role to {selectedUser?.full_name}
+              Set what {selectedUser?.full_name} can do
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="role">Role</Label>
-              <Select
-                value={selectedRole}
-                onValueChange={(value) => setSelectedRole(value as AppRole)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {roleOptions.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
+          <UserAccessFields value={access} onChange={setAccess} branches={branches} disabled={isSubmitting} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowRoleDialog(false)}>
               Cancel
             </Button>
             <Button onClick={handleAssignRole} disabled={isSubmitting}>
               {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Assign Role
+              Save access
             </Button>
           </DialogFooter>
         </DialogContent>

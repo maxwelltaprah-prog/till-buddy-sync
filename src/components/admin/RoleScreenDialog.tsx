@@ -5,7 +5,7 @@ import { SCREENS, STAFF_ROLES, screenEnabled, type ScreenOverride } from '@/lib/
 import { ROLE_LABELS } from '@/types/database';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from '@/components/ui/table';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -30,7 +30,7 @@ export function RoleScreenDialog({ open, onOpenChange }: { open: boolean; onOpen
   };
   return <Dialog open={open} onOpenChange={value => { if (!saving) onOpenChange(value); }}>
     <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-      <DialogHeader><DialogTitle>User Role Account Control</DialogTitle></DialogHeader>
+      <DialogHeader><DialogTitle>User Role Account Control</DialogTitle><DialogDescription>Standard screens for each role. Users set to Custom access keep their own list.</DialogDescription></DialogHeader>
       <div className="overflow-x-auto">
         <Table>
           <TableHeader><TableRow><TableHead>Screen</TableHead>{STAFF_ROLES.map(role => <TableHead key={role} className="text-center">{ROLE_LABELS[role]}</TableHead>)}</TableRow></TableHeader>

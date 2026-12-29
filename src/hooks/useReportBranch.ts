@@ -6,8 +6,7 @@ import { toast } from 'sonner';
 import { useBranchScope } from '@/hooks/useBranchScope';
 
 export function useReportBranch() {
-  const { branch, hasRole } = useAuth();
-  const isAdmin = hasRole('admin');
+  const { branch, canAllBranches } = useAuth();
   const { allBranches } = useBranchScope();
   const headerScope = allBranches ? ALL_REPORT_BRANCHES : branch?.id ?? ALL_REPORT_BRANCHES;
   const [selectedBranch, setSelectedBranch] = useState(headerScope);
@@ -15,7 +14,7 @@ export function useReportBranch() {
   const [branches, setBranches] = useState<{ id: string; name: string; code: string }[]>([]);
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!canAllBranches) return;
     let active = true;
     supabase.from('branches').select('id, name, code').order('name').then(({ data, error }) => {
       if (!active) return;
@@ -23,12 +22,12 @@ export function useReportBranch() {
       else setBranches(data || []);
     });
     return () => { active = false; };
-  }, [isAdmin]);
+  }, [canAllBranches]);
 
-  const branchId = resolveReportBranch(isAdmin, selectedBranch, branch?.id ?? null);
-  const branchName = isAdmin
+  const branchId = resolveReportBranch(canAllBranches, selectedBranch, branch?.id ?? null);
+  const branchName = canAllBranches
     ? branches.find((b) => b.id === selectedBranch)?.name ?? 'All branches'
     : branch?.name ?? 'No branch assigned';
 
-  return { isAdmin, selectedBranch, setSelectedBranch, branches, branchId, branchName, canView: isAdmin || Boolean(branchId) };
+  return { canAllBranches, selectedBranch, setSelectedBranch, branches, branchId, branchName, canView: canAllBranches || Boolean(branchId) };
 }

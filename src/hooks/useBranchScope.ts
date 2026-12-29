@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 
-/** Admin-only header choice: view every branch combined. Never changes the assigned POS branch. */
+/** Header choice for administrators and all-branch users: view every branch combined. Never changes the assigned POS branch. */
 const KEY = 'imax-all-branches';
 const listeners = new Set<() => void>();
 let current = typeof localStorage !== 'undefined' && localStorage.getItem(KEY) === '1';
@@ -13,11 +13,10 @@ export function setAllBranchesView(value: boolean) {
 }
 
 export function useBranchScope() {
-  const { branch, roles } = useAuth();
-  const isAdmin = roles.includes('admin' as never);
+  const { branch, canAllBranches } = useAuth();
   const stored = useSyncExternalStore(cb => { listeners.add(cb); return () => listeners.delete(cb); }, () => current);
-  const allBranches = isAdmin && stored;
-  /** null = every branch (admin "All branches"); otherwise the assigned branch id. */
+  const allBranches = canAllBranches && stored;
+  /** null = every branch ("All branches"); otherwise the assigned branch id. */
   const branchId = allBranches ? null : branch?.id ?? null;
-  return { isAdmin, allBranches, branchId, branchName: allBranches ? 'All branches' : branch?.name ?? '' };
+  return { canAllBranches, allBranches, branchId, branchName: allBranches ? 'All branches' : branch?.name ?? '' };
 }

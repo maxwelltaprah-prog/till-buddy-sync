@@ -17,18 +17,17 @@ import { useShopSettings } from '@/contexts/ShopSettingsContext';
 import { SCREENS } from '@/lib/screenAccess';
 
 export function AppLayout() {
-  const { user, isLoading, profile, roles, branch, store, canAccessScreen, accessError, refreshProfile, signOut } = useAuth();
+  const { user, isLoading, profile, roles, branch, store, canAccessScreen, canAllBranches, accessError, refreshProfile, signOut } = useAuth();
   const { settings: shopSettings } = useShopSettings();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const isFullBleed = pathname === '/pos';
-  const isAdmin = roles.includes('admin' as any);
   const [branchList, setBranchList] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
-    if (!isAdmin || !store?.id) return;
+    if (!canAllBranches || !store?.id) return;
     supabase.from('branches').select('id, name').eq('is_active', true).order('name')
       .then(({ data }) => setBranchList(data || []));
-  }, [isAdmin, store?.id]);
+  }, [canAllBranches, store?.id]);
   const { allBranches } = useBranchScope();
   const switchBranch = async (id: string) => {
     if (id === '__all__') { setAllBranchesView(true); toast.success('Showing all branches'); return; }
@@ -112,8 +111,8 @@ export function AppLayout() {
           <Separator orientation="vertical" className="h-4" />
           <div className="flex flex-1 items-center gap-2 text-sm">
             {(shopSettings.shop_name || store?.name) && <span className="font-medium text-foreground">{shopSettings.shop_name || store?.name}</span>}
-            {store && (branch || (isAdmin && branchList.length > 0)) && <span className="text-muted-foreground">/</span>}
-            {isAdmin && branchList.length > 0 ? (
+            {store && (branch || (canAllBranches && branchList.length > 0)) && <span className="text-muted-foreground">/</span>}
+            {canAllBranches && branchList.length > 0 ? (
               <Select value={allBranches ? '__all__' : branch?.id ?? ''} onValueChange={switchBranch}>
                 <SelectTrigger className="h-8 w-auto min-w-[150px] gap-2 text-sm" aria-label="Switch branch">
                   <SelectValue placeholder="Select branch" />

@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Run the actual production trigger in an isolated PostgreSQL-compatible database.
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
 
@@ -21,6 +21,7 @@ beforeAll(async () => {
     CREATE FUNCTION public.has_any_role(uuid, public.app_role[]) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
     CREATE FUNCTION public.has_role(uuid, public.app_role) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
     CREATE FUNCTION public.get_user_branch(uuid) RETURNS uuid LANGUAGE sql AS $$ SELECT '${outlet}'::uuid $$;
+    CREATE FUNCTION public.has_all_branches(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT coalesce(current_setting('test.all', true) = 'on', false) $$;
     CREATE TABLE public.sales(id uuid PRIMARY KEY, store_id uuid, branch_id uuid, cashier_id uuid, status public.transaction_status);
     CREATE TABLE public.products(id uuid PRIMARY KEY, store_id uuid);
     CREATE TABLE public.branch_inventory(store_id uuid, branch_id uuid, product_id uuid, quantity numeric, reserved_quantity numeric DEFAULT 0, is_available boolean DEFAULT true);
@@ -31,6 +32,10 @@ beforeAll(async () => {
     INSERT INTO branch_inventory(store_id,branch_id,product_id,quantity) VALUES('${store}','${outlet}','${product}',100),('${store}','${source}','${product}',500);
   `);
   await db.exec(readFileSync('drizzle/migrations/0008_sale_item_stock_deduction.sql', 'utf8'));
+  // Replace the function with its latest definition; the trigger stays the same.
+  const latest = readFileSync(`drizzle/migrations/${readdirSync('drizzle/migrations').find(f => f.includes('per_user_branch_and_screen_access'))}`, 'utf8');
+  const start = latest.indexOf('CREATE OR REPLACE FUNCTION public.deduct_sale_item_stock');
+  await db.exec(latest.slice(start, latest.indexOf('END $function$;', start) + 'END $function$;'.length));
 }, 30000);
 afterAll(async () => { await db.close(); });
 const insert = (qty: number) => db.query('INSERT INTO sale_items(sale_id,store_id,product_id,quantity) VALUES($1,$2,$3,$4)', [sale,store,product,qty]);
@@ -55,5 +60,15 @@ describe('outlet sale stock deductions', () => {
   it('rejects zero sale quantities', async () => { await expect(insert(0)).rejects.toThrow('Sale quantity must be positive'); });
   it('rejects sale items in a different store', async () => {
     await expect(db.query('INSERT INTO sale_items(sale_id,store_id,product_id,quantity) VALUES($1,$2,$3,1)',[sale,source,product])).rejects.toThrow('Sale item must belong');
+  });
+  it('lets only an all-branch user sell at a branch other than their assigned one', async () => {
+    const other = '00000000-0000-0000-0000-000000000007';
+    await db.query('INSERT INTO sales VALUES($1,$2,$3,$4,$5)', [other, store, source, cashier, 'completed']);
+    const sell = () => db.query('INSERT INTO sale_items(sale_id,store_id,product_id,quantity) VALUES($1,$2,$3,2)', [other, store, product]);
+    await expect(sell()).rejects.toThrow('assigned outlet');
+    await db.query("SELECT set_config('test.all','on',false)");
+    await sell();
+    const result = await db.query<{quantity:string}>('SELECT quantity FROM branch_inventory WHERE branch_id=$1', [source]);
+    expect(Number(result.rows[0]?.quantity)).toBe(498);
   });
 });

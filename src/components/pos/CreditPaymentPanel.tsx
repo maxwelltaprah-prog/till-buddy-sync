@@ -29,8 +29,8 @@ interface Props {
 const DAY_OPTIONS = [7, 14, 30, 60, 90];
 
 export function CreditPaymentPanel({ total, onChange }: Props) {
-  const { hasRole, branch, store } = useAuth();
-  const scope = creditBranchScope(hasRole('admin'), branch?.id);
+  const { canAllBranches, branch, store } = useAuth();
+  const scope = creditBranchScope(canAllBranches, branch?.id);
   const { formatPrice } = useCurrency();
   const [customers, setCustomers] = useState<CreditCustomer[]>([]);
   const [outstanding, setOutstanding] = useState<Record<string, { balance: number; overdue: number }>>({});

@@ -1,4 +1,4 @@
-/** Null means all branches (admin); missing branch fails closed for staff. */
-export function creditBranchScope(admin: boolean, branchId?: string | null): string | null {
-  return admin ? null : branchId || '00000000-0000-0000-0000-000000000000';
+/** Null means all branches (admin or all-branch user); missing branch fails closed for other staff. */
+export function creditBranchScope(allAccess: boolean, branchId?: string | null): string | null {
+  return allAccess ? null : branchId || '00000000-0000-0000-0000-000000000000';
 }

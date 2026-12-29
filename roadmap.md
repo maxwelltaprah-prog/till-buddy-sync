@@ -14,3 +14,5 @@
 - [x] Expiry and credit notifications bell.
 - [x] Open Recent Activity transactions with saved items, payment breakdown, cashier name and receipt actions; verified an existing cash sale, PDF and thermal browser output, and mobile layout (physical printer and credit-sale view not exercised).
 - [x] Add owner-only store administrator password changes, activation/deactivation and archive deletion with preserved records; verified new/old password sign-in, disabled existing-session access, reactivation, archive hiding and retained records with a separate verification store.
+- [x] Per-user all-branch access and hand-picked screens (Add User and Role, branches & screens); rule tests pass, custom view checked with simulated access; saving a real custom user not exercised.
+- [ ] Returned items: cashier returns do not put stock back (cashiers cannot update stock); awaiting the owner's go-ahead.
