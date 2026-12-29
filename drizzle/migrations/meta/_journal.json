@@ -113,6 +113,13 @@
       "when": 1798541750721,
       "tag": "0015_per_user_branch_and_screen_access",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798542060653,
+      "tag": "0016_limit_stock_changes_to_assigned_branch",
+      "breakpoints": true
     }
   ]
 }

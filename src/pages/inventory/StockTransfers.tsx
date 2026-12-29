@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
+import { creditBranchScope } from '@/lib/creditBranch';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,6 +17,9 @@ import { format } from 'date-fns';
 interface Loc { id: string; name: string; location_type: string; }
 
 export default function StockTransfers() {
+  const { branch, canAllBranches } = useAuth();
+  // One-branch staff send stock out of their own branch only (the database enforces the same).
+  const ownBranch = creditBranchScope(canAllBranches, branch?.id);
   const [locs, setLocs] = useState<Loc[]>([]);
   const [products, setProducts] = useState<{ id: string; name: string; sku: string }[]>([]);
   const [history, setHistory] = useState<any[]>([]);
@@ -27,16 +32,19 @@ export default function StockTransfers() {
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
+    let historyQuery = supabase.from('stock_transfers').select('*, product:products(name), from:branches!stock_transfers_from_branch_id_fkey(name), to:branches!stock_transfers_to_branch_id_fkey(name)').order('created_at', { ascending: false }).limit(500);
+    if (ownBranch) historyQuery = historyQuery.or(`from_branch_id.eq.${ownBranch},to_branch_id.eq.${ownBranch}`);
     const [l, p, h] = await Promise.all([
       supabase.from('branches').select('id, name, location_type').eq('is_active', true).order('name'),
       supabase.from('products').select('id, name, sku').eq('is_active', true).order('name'),
-      supabase.from('stock_transfers').select('*, product:products(name), from:branches!stock_transfers_from_branch_id_fkey(name), to:branches!stock_transfers_to_branch_id_fkey(name)').order('created_at', { ascending: false }).limit(500),
+      historyQuery,
     ]);
     setLocs((l.data as Loc[]) || []);
     setProducts(p.data || []);
     setHistory(h.data || []);
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [ownBranch]);
+  useEffect(() => { if (ownBranch) setFrom(branch?.id ?? ''); }, [ownBranch]);
 
   useEffect(() => {
     if (!from || !productId) return setAvailable(null);
@@ -61,12 +69,12 @@ export default function StockTransfers() {
   const pg = usePagination(history);
   const typeLabel = (t: string) => (t === 'warehouse' ? 'Warehouse' : 'Sales Point');
 
-  const LocSelect = ({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) => (
+  const LocSelect = ({ value, onChange, label, options }: { value: string; onChange: (v: string) => void; label: string; options: Loc[] }) => (
     <div className="space-y-1 flex-1 min-w-[180px]">
       <Label>{label}</Label>
       <Select value={value} onValueChange={onChange}>
         <SelectTrigger><SelectValue placeholder="Select location" /></SelectTrigger>
-        <SelectContent>{locs.map((l) => <SelectItem key={l.id} value={l.id}>{l.name} · {typeLabel(l.location_type)}</SelectItem>)}</SelectContent>
+        <SelectContent>{options.map((l) => <SelectItem key={l.id} value={l.id}>{l.name} · {typeLabel(l.location_type)}</SelectItem>)}</SelectContent>
       </Select>
     </div>
   );
@@ -81,9 +89,9 @@ export default function StockTransfers() {
         <CardHeader><CardTitle>New Transfer</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-end gap-3">
-            <LocSelect value={from} onChange={setFrom} label="From" />
+            <LocSelect value={from} onChange={setFrom} label="From" options={ownBranch ? locs.filter((l) => l.id === ownBranch) : locs} />
             <ArrowRight className="h-5 w-5 mb-2 text-muted-foreground" />
-            <LocSelect value={to} onChange={setTo} label="To" />
+            <LocSelect value={to} onChange={setTo} label="To" options={locs} />
           </div>
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1 flex-1 min-w-[220px]">

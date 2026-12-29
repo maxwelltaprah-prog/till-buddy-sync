@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { creditBranchScope } from '@/lib/creditBranch';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,7 +32,9 @@ const bucketClass: Record<AgeBucket, string> = {
 };
 
 export default function ExpiryAgeing() {
-  const { user, hasRole } = useAuth();
+  const { user, hasRole, branch, canAllBranches } = useAuth();
+  // One-branch staff see and receive batches for their own branch only.
+  const ownBranch = creditBranchScope(canAllBranches, branch?.id);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [th, setTh] = useState<AgeingThresholds>(DEFAULT_THRESHOLDS);
   const [filter, setFilter] = useState<AgeBucket | 'all'>('all');
@@ -41,8 +44,10 @@ export default function ExpiryAgeing() {
   const [form, setForm] = useState({ product_id: '', branch_id: '', batch_number: '', mfg_date: '', expiry_date: '', quantity: '' });
 
   const load = async () => {
+    let batchQuery = supabase.from('product_batches').select('*, product:products(name, sku, shelf_life_days), branch:branches(name)').gt('quantity', 0).order('expiry_date', { ascending: true });
+    if (ownBranch) batchQuery = batchQuery.eq('branch_id', ownBranch);
     const [b, s, p, br] = await Promise.all([
-      supabase.from('product_batches').select('*, product:products(name, sku, shelf_life_days), branch:branches(name)').gt('quantity', 0).order('expiry_date', { ascending: true }),
+      batchQuery,
       supabase.from('system_settings').select('value').eq('key', 'expiry_ageing').maybeSingle(),
       supabase.from('products').select('id, name, shelf_life_days').eq('is_active', true).order('name'),
       supabase.from('branches').select('id, name').eq('is_active', true).order('name'),
@@ -52,7 +57,7 @@ export default function ExpiryAgeing() {
     setProducts((p.data as any) || []);
     setBranches(br.data || []);
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [ownBranch]);
 
   const withBucket = useMemo(() => batches.map((b) => ({ ...b, bucket: ageBucket(b.expiry_date, th) })), [batches, th]);
   const counts = useMemo(() => {
@@ -185,7 +190,7 @@ export default function ExpiryAgeing() {
               <Label>Location</Label>
               <Select value={form.branch_id} onValueChange={(v) => setForm({ ...form, branch_id: v })}>
                 <SelectTrigger><SelectValue placeholder="Select location" /></SelectTrigger>
-                <SelectContent>{branches.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent>
+                <SelectContent>{branches.filter((b) => !ownBranch || b.id === ownBranch).map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div className="grid grid-cols-2 gap-3">

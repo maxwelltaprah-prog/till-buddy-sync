@@ -65,3 +65,58 @@ describe('changing your own branch', () => {
   it('is allowed within the store for an all-branch user', async () => { await expect(move(true, 4)).resolves.toBeUndefined(); });
   it('is refused for another store’s branch', async () => { await expect(move(true, 5)).rejects.toThrow(); });
 });
+
+// Runs the production stock branch limits against stand-in tables.
+describe('stock changes by branch', () => {
+  const stock = new PGlite();
+  const limits = readFileSync(`drizzle/migrations/${readdirSync('drizzle/migrations').find(f => f.includes('limit_stock_changes_to_assigned_branch'))}`, 'utf8');
+  const own = id(3), other = id(4);
+
+  beforeAll(async () => {
+    await stock.exec(`
+      CREATE SCHEMA auth;
+      CREATE ROLE authenticated;
+      CREATE TYPE public.app_role AS ENUM ('admin','stock_manager');
+      CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT '${id(1)}'::uuid $$;
+      CREATE FUNCTION public.has_role(uuid, public.app_role) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+      CREATE FUNCTION public.has_any_role(uuid, public.app_role[]) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+      CREATE FUNCTION public.has_all_branches(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT coalesce(current_setting('test.all', true) = 'on', false) $$;
+      CREATE FUNCTION public.get_user_branch(uuid) RETURNS uuid LANGUAGE sql AS $$ SELECT '${own}'::uuid $$;
+      CREATE TABLE public.branch_inventory(branch_id uuid, product_id uuid, quantity numeric, reserved_quantity numeric, last_restocked_at timestamptz, UNIQUE(branch_id, product_id));
+      CREATE TABLE public.product_batches(branch_id uuid);
+      CREATE TABLE public.stock_movements(branch_id uuid, product_id uuid, operation_type text, quantity numeric, reference_id uuid, reference_type text, reason text, performed_by uuid);
+      CREATE TABLE public.stock_transfers(id uuid DEFAULT gen_random_uuid(), from_branch_id uuid, to_branch_id uuid, product_id uuid, quantity numeric, notes text, performed_by uuid);
+      INSERT INTO branch_inventory(branch_id, product_id, quantity) VALUES ('${own}','${id(8)}',10), ('${other}','${id(8)}',10);
+      GRANT USAGE ON SCHEMA auth, public TO authenticated;
+      GRANT ALL ON ALL TABLES IN SCHEMA public TO authenticated;
+      ALTER TABLE public.branch_inventory ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE public.product_batches ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE public.stock_movements ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY staff ON public.branch_inventory USING (true) WITH CHECK (true);
+      CREATE POLICY staff ON public.product_batches USING (true) WITH CHECK (true);
+      CREATE POLICY staff ON public.stock_movements USING (true) WITH CHECK (true);
+    `);
+    await stock.exec(limits);
+    await stock.exec('SET ROLE authenticated');
+  }, 30000);
+  afterAll(async () => { await stock.close(); });
+
+  const allAccess = (on: boolean) => stock.query("SELECT set_config('test.all', $1, false)", [on ? 'on' : 'off']);
+  const transfer = (from: string, to: string) => stock.query('SELECT transfer_stock($1,$2,$3,1,null)', [from, to, id(8)]);
+  const receive = (branch: string) => stock.query('INSERT INTO product_batches VALUES ($1)', [branch]);
+
+  it('limits a one-branch user to their own branch', async () => {
+    await allAccess(false);
+    await expect(transfer(other, own)).rejects.toThrow('assigned branch');
+    await expect(receive(other)).rejects.toThrow('row-level security');
+    const changed = await stock.query('UPDATE branch_inventory SET quantity = 99 WHERE branch_id = $1', [other]);
+    expect(changed.affectedRows).toBe(0);
+    await receive(own);
+    await transfer(own, other);
+  });
+  it('lets an all-branch user work in any branch', async () => {
+    await allAccess(true);
+    await receive(other);
+    await transfer(other, own);
+  });
+});

@@ -1493,6 +1493,7 @@ export type Database = {
           deleted: number
         }[]
       }
+      can_use_branch: { Args: { _branch: string }; Returns: boolean }
       create_sale_with_receipt: {
         Args: {
           p_branch_code: string
