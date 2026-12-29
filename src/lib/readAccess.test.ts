@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const db = new PGlite();
 const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
 const store = id(2), otherStore = id(9), own = id(3), other = id(4), me = id(1);
-const rules = readFileSync(`drizzle/migrations/${readdirSync('drizzle/migrations').find(f => f.includes('tighten_always_true_read_rules'))}`, 'utf8');
+const migration = (name: string) => readFileSync(`drizzle/migrations/${readdirSync('drizzle/migrations').find(f => f.includes(name))}`, 'utf8');
 
 const plain = ['branches', 'suppliers', 'system_settings', 'tax_components', 'credit_customers', 'credit_sales', 'credit_payments'];
 const branchTables = ['branch_inventory', 'product_batches', 'suspended_sales'];
@@ -56,8 +56,10 @@ beforeAll(async () => {
     CREATE POLICY own_sales ON public.sales FOR SELECT TO authenticated USING (cashier_id = auth.uid() OR public.has_role(auth.uid(), 'admin'));
     ALTER TABLE public.returns ENABLE ROW LEVEL SECURITY;
     CREATE POLICY staff_returns ON public.returns FOR SELECT TO authenticated USING (public.has_any_role(auth.uid(), ARRAY['admin','cashier']::public.app_role[]));
+    ${branchTables.map(t => `CREATE POLICY manage ON public.${t} FOR ALL TO authenticated USING (public.has_any_role(auth.uid(), ARRAY['admin','stock_manager','cashier']::public.app_role[]));`).join('\n')}
   `);
-  await db.exec(rules);
+  await db.exec(migration('tighten_always_true_read_rules'));
+  await db.exec(migration('enforce_branch_limit_on_reads'));
   await db.exec('SET ROLE authenticated');
 }, 30000);
 afterAll(async () => { await db.close(); });
@@ -72,10 +74,12 @@ describe('who can read records', () => {
     await signIn('admin');
     for (const table of plain) expect(await count(table), table).toBe(1);
   });
-  it('shows a one-branch cashier only their own branch’s stock', async () => {
-    await signIn('cashier');
-    for (const table of branchTables) expect(await count(table), table).toBe(1);
-    expect(await count('stock_transfers')).toBe(2);
+  it('shows one-branch staff only their own branch, even where they manage the records', async () => {
+    for (const role of ['cashier', 'stock_manager', 'branch_supervisor']) {
+      await signIn(role);
+      for (const table of branchTables) expect(await count(table), `${role} ${table}`).toBe(1);
+      expect(await count('stock_transfers')).toBe(2);
+    }
   });
   it('shows administrators and all-branch users every branch', async () => {
     for (const [role, all] of [['admin', false], ['cashier', true]] as const) {
