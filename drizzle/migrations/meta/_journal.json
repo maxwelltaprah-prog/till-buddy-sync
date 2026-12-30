@@ -134,6 +134,20 @@
       "when": 1798544885323,
       "tag": "0018_enforce_branch_limit_on_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798652758586,
+      "tag": "0019_supervisors_add_edit_categories",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798652766486,
+      "tag": "0020_faster_category_supervisor_checks",
+      "breakpoints": true
     }
   ]
 }

@@ -46,7 +46,7 @@ import {
 import type { Category } from '@/types/database';
 
 export default function Categories() {
-  const { hasRole } = useAuth();
+  const { hasRole, customScreens } = useAuth();
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -193,7 +193,9 @@ export default function Categories() {
     return parent?.name || '—';
   };
 
-  const canManage = hasRole('admin');
+  const canDelete = hasRole('admin');
+  // Matches the database rules: supervisors add and edit, except users on a hand-picked screen list.
+  const canManage = canDelete || (hasRole('branch_supervisor') && !customScreens);
 
   return (
     <div className="space-y-6">
@@ -287,7 +289,7 @@ export default function Categories() {
                 </div>
               </div>
               <DialogFooter>
-                <Button variant="outline" onClick={() => setShowDialog(false)}>
+                <Button variant="outline" onClick={() => { setShowDialog(false); resetForm(); }}>
                   Cancel
                 </Button>
                 <Button onClick={handleSubmit} disabled={isSubmitting}>
@@ -390,13 +392,15 @@ export default function Categories() {
                               <Pencil className="mr-2 h-4 w-4" />
                               Edit
                             </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => handleDelete(category)}
-                              className="text-destructive focus:text-destructive"
-                            >
-                              <Trash2 className="mr-2 h-4 w-4" />
-                              Delete
-                            </DropdownMenuItem>
+                            {canDelete && (
+                              <DropdownMenuItem
+                                onClick={() => handleDelete(category)}
+                                className="text-destructive focus:text-destructive"
+                              >
+                                <Trash2 className="mr-2 h-4 w-4" />
+                                Delete
+                              </DropdownMenuItem>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </TableCell>

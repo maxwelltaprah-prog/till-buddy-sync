@@ -18,6 +18,11 @@ describe('role screen controls', () => {
     expect(canOpenScreen(['admin'], '/users', [])).toBe(true);
     expect(canOpenScreen(['admin'], '/stores', [])).toBe(false);
   });
+  it('shows Categories to branch supervisors but not cashiers or stock managers', () => {
+    expect(canOpenScreen(['branch_supervisor'], '/categories', [])).toBe(true);
+    expect(canOpenScreen(['cashier'], '/categories', [])).toBe(false);
+    expect(canOpenScreen(['stock_manager'], '/categories', [])).toBe(false);
+  });
   it('retains access to the profile when all screens are disabled', () => {
     expect(canOpenScreen(['cashier'], '/profile', [])).toBe(true);
   });

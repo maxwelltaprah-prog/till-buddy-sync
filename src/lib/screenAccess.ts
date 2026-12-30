@@ -4,7 +4,7 @@ export const SCREENS = [
   { path: '/pos', label: 'POS Terminal', roles: ['cashier'] },
   { path: '/dashboard', label: 'Dashboard', roles: ['branch_supervisor', 'cashier'] },
   { path: '/products', label: 'Products', roles: ['stock_manager'] },
-  { path: '/categories', label: 'Categories', roles: [] },
+  { path: '/categories', label: 'Categories', roles: ['branch_supervisor'] },
   { path: '/inventory', label: 'Inventory', roles: ['stock_manager', 'branch_supervisor'] },
   { path: '/stock-movements', label: 'Stock Movements', roles: ['stock_manager'] },
   { path: '/stock-transfers', label: 'Stock Transfers', roles: ['stock_manager'] },
